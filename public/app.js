@@ -17,8 +17,19 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   const out = e.target.name && document.querySelector(`[data-for="${e.target.name}"]`);
-  if (out) out.textContent = bn(e.target.value);
+  if (out) out.textContent = e.target.type === 'range' ? bn(e.target.value) : e.target.value;
 });
+
+/* Test order: the memo fills in while typing */
+const orderForm = document.getElementById('order-form');
+function memo() {
+  const v = Object.fromEntries(new FormData(orderForm)), ascii = (s) => String(s).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/,/g, '');
+  const money = (n) => (Number.isFinite(n) ? new Intl.NumberFormat('bn-BD', { maximumFractionDigits: 2 }).format(n) : '—');
+  const line = ascii(v.price) * v.qty, ship = Number(ascii(v.shipping));
+  const show = { ...v, phone: ascii(v.phone).replace(/\d/g, (d) => bn(d)), qty: money(Number(v.qty)), line: money(line), shipping: money(ship), total: `৳${money(line + ship)}` };
+  for (const n of document.querySelectorAll('[data-m]')) n.textContent = show[n.dataset.m] || '—';
+}
+if (orderForm) { orderForm.addEventListener('input', memo); memo(); }
 
 /* Live refresh: pages without a form being filled in are re-read when something changes. */
 const live = document.getElementById('live');
@@ -165,5 +176,14 @@ function finish() {
   closing = setTimeout(() => { closing = null; call = null; draw(); syncPhone(); }, 4500);
 }
 
-new EventSource('/app/events').onmessage = changed;
+/* Browsers allow about six connections per site, so only the tab in view keeps one open. */
+let events = null;
+function connect() {
+  if (document.hidden) { events?.close(); events = null; return; }
+  if (events) return;
+  events = new EventSource('/app/events');
+  events.onmessage = changed;
+}
+document.addEventListener('visibilitychange', () => { connect(); if (!document.hidden) changed(); });
+connect();
 syncPhone();

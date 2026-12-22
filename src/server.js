@@ -4,7 +4,7 @@ import { config, aiReady, twilioReady } from './config.js';
 import { startScheduler } from './engine/scheduler.js';
 import { intakeRoutes } from './web/intake.js';
 import { voiceRoutes } from './web/voice.js';
-import { publicRoutes } from './web/public.js';
+import { publicRoutes, notFoundPage } from './web/public.js';
 import { appRoutes } from './web/app.js';
 
 export const app = express();
@@ -25,7 +25,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.use(intakeRoutes, voiceRoutes);
 app.use(express.urlencoded({ extended: false, limit: '50kb' }), express.json({ limit: '50kb' }));
 app.use(publicRoutes, appRoutes);
-app.use((req, res) => res.status(404).send('পাতাটি পাওয়া যায়নি'));
+app.use((req, res) => res.status(404).send(notFoundPage()));
 app.use((err, req, res, next) => {
   const status = err.status >= 400 && err.status < 500 ? err.status : 500;
   if (status === 500) console.error(err);

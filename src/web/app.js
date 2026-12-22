@@ -19,9 +19,9 @@ const OUTCOME = { confirmed: 'কনফার্ম', cancelled: 'বাতি�
 const testButton = html`<a class="btn" href="/app/orders/new">টেস্ট অর্ডার দিন</a>`;
 const duration = (c) => (c.answered_at && c.ended_at ? `${bn(Math.floor((c.ended_at - c.answered_at) / 60000))}:${bnDigits(String(Math.floor((c.ended_at - c.answered_at) / 1000) % 60).padStart(2, '0'))}` : '');
 
-const orderTable = (orders) => html`<div class="scroll"><table class="list"><thead><tr><th>অর্ডার</th><th>কাস্টমার</th><th>পণ্য</th><th class="num">মোট</th><th>অবস্থা</th><th>সময়</th></tr></thead><tbody>
+const orderTable = (orders) => html`<div class="scroll"><table class="list orders"><thead><tr><th>অর্ডার</th><th>কাস্টমার</th><th>পণ্য</th><th class="num">মোট</th><th>অবস্থা</th><th>সময়</th></tr></thead><tbody>
 ${orders.map((o) => html`<tr><td><a class="row" href="/app/orders/${o.id}">#${bnDigits(o.number)}</a></td><td>${o.customer_name || 'নাম জানা যায়নি'}<small>${phoneText(o.phone)}</small></td>
-<td class="clip">${itemsText(o.items) || 'এখনো কিছু নেই'}</td><td class="num">${taka(o.total)}</td><td>${badge(o.status)}</td><td class="quiet">${whenOf(o.created_at)}</td></tr>`)}</tbody></table></div>`;
+<td class="clip">${itemsText(o.items) || 'এখনো কিছু নেই'}</td><td class="num sum">${taka(o.total)}</td><td class="st">${badge(o.status)}</td><td class="quiet">${whenOf(o.created_at)}</td></tr>`)}</tbody></table></div>`;
 
 const SERIES = [['confirmed', 'কনফার্ম'], ['cancelled', 'বাতিল'], ['open', 'ধরেনি বা দেখা দরকার']];
 function chart(days) {
@@ -44,7 +44,7 @@ appRoutes.get('/app', (req, res) => {
     body: html`<section class="lane"><h2>এখন যা চলছে</h2>${lane.length ? html`<ol>${lane}</ol>` : html`<p class="empty">এই মুহূর্তে কোনো কল নেই। অর্ডার এলে ${bn(req.store.delay_seconds)} সেকেন্ড পরে কল যাবে, আর এখানেই দেখা যাবে।</p>`}</section>
 <section class="figures"><div><span>আজকের অর্ডার</span><b>${bn(v.today.total)}</b><small>${bn(v.today.confirmed)}টি কনফার্ম</small></div>
 <div><span>কনফার্মের হার, ৭ দিন</span><b>${decided ? `${bn(Math.round((v.week.confirmed / decided) * 100))}%` : '—'}</b><small>${decided ? `${bn(decided)}টি সিদ্ধান্ত হওয়া অর্ডারে` : 'এখনো কোনো সিদ্ধান্ত হয়নি'}</small></div>
-<div class="${v.attention ? 'warn' : ''}"><span>আপনার দেখা দরকার</span><b>${bn(v.attention)}</b><small>${v.attention ? html`<a href="/app/orders?status=review">অর্ডারগুলো দেখুন</a>` : 'সব ঠিক আছে'}</small></div></section>
+<div class="${v.attention ? 'warn' : ''}"><span>আপনার দেখা দরকার</span><b>${bn(v.attention)}</b><small>${v.attention ? html`<a href="/app/orders?status=attention">অর্ডারগুলো দেখুন</a>` : 'সব ঠিক আছে'}</small></div></section>
 <div class="split"><section class="sheet"><h2>গত ৭ দিন</h2>${chart(v.days)}</section>
 <section class="sheet grow"><h2>সাম্প্রতিক অর্ডার <a href="/app/orders">সব দেখুন</a></h2>${v.recent.length ? orderTable(v.recent)
     : html`<div class="empty"><p>এখনো কোনো অর্ডার নেই। একটা টেস্ট অর্ডার দিয়ে পুরো কলটা নিজেই শুনে দেখুন।</p>${testButton}</div>`}</section></div>`,
@@ -52,13 +52,15 @@ appRoutes.get('/app', (req, res) => {
 });
 
 appRoutes.get('/app/orders', (req, res) => {
-  const status = STATUS[req.query.status] ? req.query.status : '', q = text(req.query.q, 80), pageNo = clampInt(req.query.page, 1, 10_000, 1);
+  const FILTERS = { attention: 'আপনার দেখা দরকার', ...STATUS };
+  const status = FILTERS[req.query.status] ? req.query.status : '', q = text(req.query.q, 80), pageNo = clampInt(req.query.page, 1, 10_000, 1);
   const search = normalizePhone(q) ?? q.replace(/^#/, '').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d));
   const rows = listOrders(req.store.id, { status, q: search, limit: 51, offset: (pageNo - 1) * 50 }), counts = statusCounts(req.store.id);
+  counts.attention = (counts.no_answer ?? 0) + (counts.review ?? 0);
   const link = (o) => `/app/orders?${new URLSearchParams(Object.entries({ status, q, ...o }).filter(([, x]) => x))}`;
   res.send(appPage(req, {
     title: 'অর্ডার', actions: testButton,
-    body: html`<div class="filters"><nav aria-label="অবস্থা">${[['', 'সব'], ...Object.entries(STATUS)].map(([k, l]) => html`<a href="${link({ status: k })}" ${k === status && html`aria-current="true"`}>${l}${counts[k] && html` <b>${bn(counts[k])}</b>`}</a>`)}</nav>
+    body: html`<div class="filters"><nav aria-label="অবস্থা">${[['', 'সব'], ...Object.entries(FILTERS)].filter(([k]) => !k || k === status || counts[k]).map(([k, l]) => html`<a href="${link({ status: k })}" ${k === status && html`aria-current="true"`}>${l}${counts[k] && html` <b>${bn(counts[k])}</b>`}</a>`)}</nav>
 <form><input type="hidden" name="status" value="${status}"><input type="search" name="q" value="${q}" placeholder="নাম, ফোন বা অর্ডার নম্বর" aria-label="অর্ডার খুঁজুন"></form></div>
 <section class="sheet">${rows.length ? orderTable(rows.slice(0, 50)) : html`<p class="empty">এমন কোনো অর্ডার নেই।</p>`}</section>
 <nav class="pager">${pageNo > 1 && html`<a href="${link({ page: pageNo - 1 })}">আগের পাতা</a>`}${rows.length > 50 && html`<a href="${link({ page: pageNo + 1 })}">পরের পাতা</a>`}</nav>`,
@@ -67,14 +69,16 @@ appRoutes.get('/app/orders', (req, res) => {
 
 const newOrder = (req, error, v = {}) => appPage(req, {
   title: 'টেস্ট অর্ডার',
-  body: html`<form method="post" action="/app/orders" class="sheet form narrow">${error && html`<p class="error" role="alert">${error}</p>`}
+  body: html`<div class="split"><div class="grow"><form method="post" action="/app/orders" class="sheet form" id="order-form">${error && html`<p class="error" role="alert">${error}</p>`}
 <p class="hint">${req.store.call_mode === 'live' ? html`<b>আসল কল চালু আছে।</b> নিচের নম্বরে সত্যিই ফোন যাবে।` : `সেভ করার ${bn(req.store.delay_seconds)} সেকেন্ড পরে এই স্ক্রিনেই ফোন বাজবে। আপনি কাস্টমার সেজে কথা বলবেন।`}</p>
 <div class="two"><label>কাস্টমারের নাম<input name="name" required maxlength="120" value="${v.name ?? 'নাসরিন আক্তার'}"></label><label>মোবাইল নম্বর<input name="phone" required maxlength="20" inputmode="tel" value="${v.phone ?? '01712345678'}"></label></div>
 <label>ঠিকানা<input name="address" maxlength="400" value="${v.address ?? 'বাসা ১২, রোড ৪, মিরপুর ১০, ঢাকা'}"></label>
 <div class="three"><label>পণ্য<input name="item" required maxlength="200" list="products" value="${v.item ?? 'জামদানি শাড়ি'}"></label><label>দাম (টাকা)<input name="price" required inputmode="decimal" value="${v.price ?? '2450'}"></label><label>পরিমাণ<input name="qty" type="number" min="1" max="100" required value="${v.qty ?? 1}"></label></div>
 <datalist id="products">${getProducts(req.store.id).map((p) => html`<option value="${p.name}">`)}</datalist>
 <label>ডেলিভারি চার্জ (টাকা)<input name="shipping" inputmode="decimal" value="${v.shipping ?? '80'}"></label><button class="btn big">অর্ডার দিন</button></form>
-${req.store.call_mode === 'test' && html`<form method="post" action="/app/phone/inbound" class="sheet narrow aside"><div><b>কাস্টমার নিজে ফোন করলে কী হয়?</b><p>দোকানে ফোন করে নতুন অর্ডার দেওয়ার কলটা পরীক্ষা করুন।</p></div><button class="btn ghost">দোকানে ফোন করুন</button></form>`}`,
+${req.store.call_mode === 'test' && html`<form method="post" action="/app/phone/inbound" class="sheet aside"><div><b>কাস্টমার নিজে ফোন করলে কী হয়?</b><p>দোকানে ফোন করে নতুন অর্ডার দেওয়ার কলটা পরীক্ষা করুন।</p></div><button class="btn ghost">দোকানে ফোন করুন</button></form>`}</div>
+<aside class="slip-card preview" id="memo" aria-hidden="true"><div class="slip-top"><b>${req.store.name}</b><span>ক্যাশ মেমো</span></div><dl><dt>নাম</dt><dd data-m="name"></dd><dt>ফোন</dt><dd data-m="phone"></dd><dt>ঠিকানা</dt><dd data-m="address"></dd></dl>
+<table><tr><td data-m="item"></td><td data-m="qty"></td><td data-m="line"></td></tr><tr><td>ডেলিভারি</td><td></td><td data-m="shipping"></td></tr><tr class="sum"><td>মোট</td><td></td><td data-m="total"></td></tr></table></aside></div>`,
 });
 appRoutes.get('/app/orders/new', (req, res) => res.send(newOrder(req)));
 appRoutes.post('/app/orders', (req, res) => {
@@ -90,7 +94,7 @@ appRoutes.post('/app/orders', (req, res) => {
 });
 
 const transcript = (c) => html`<article class="call"><header><b>${c.direction === 'inbound' ? 'কাস্টমার ফোন করেছেন' : `${bn(c.attempt)} নম্বর কল`}</b><span>${whenOf(c.dialed_at ?? c.due_at)}</span><span>${CALL_STATUS[c.status]}${duration(c) && `, ${duration(c)}`}</span>
-${c.outcome && html`<span class="mini">${OUTCOME[c.outcome]}</span>`}${c.engine === 'script' && html`<span class="mini dim">তৈরি সংলাপ</span>`}</header>
+${c.outcome && html`<span class="mini ${{ cancelled: 'no', review: 'wait', callback: 'dim' }[c.outcome] ?? ''}">${OUTCOME[c.outcome]}</span>`}${c.engine === 'script' && html`<span class="mini dim">তৈরি সংলাপ</span>`}</header>
 <ol class="lines">${getMessages(c.id).map((m) => html`<li class="${m.role}"><small>${m.role === 'agent' ? 'এআই' : 'কাস্টমার'} · ${timeOf(m.at)}</small>${m.text}</li>`)}</ol></article>`;
 
 appRoutes.param('order', (req, res, next, id) => {
@@ -125,7 +129,7 @@ appRoutes.get('/app/calls', (req, res) => {
   res.send(appPage(req, {
     title: 'কথোপকথন', actions: testButton,
     body: html`<section class="sheet">${rows.length ? html`<ul class="talks">${rows.slice(0, 50).map((c) => html`<li><a href="/app/orders/${c.order_id}"><span><b>${c.customer_name || phoneText(c.phone)}</b><small>#${bnDigits(c.number)} · ${whenOf(c.dialed_at)}</small></span>
-<q>${c.last ?? 'কোনো কথা হয়নি'}</q><span class="end"><span class="mini ${c.outcome === 'cancelled' ? 'no' : c.outcome ? '' : 'dim'}">${OUTCOME[c.outcome] ?? CALL_STATUS[c.status]}</span><small>${duration(c)}</small></span></a></li>`)}</ul>`
+${c.last ? html`<q>${c.last}</q>` : html`<span class="quiet none">কোনো কথা হয়নি</span>`}<span class="end"><span class="mini ${{ cancelled: 'no', review: 'wait', callback: 'dim' }[c.outcome] ?? (c.outcome ? '' : 'dim')}">${OUTCOME[c.outcome] ?? CALL_STATUS[c.status]}</span><small>${duration(c)}</small></span></a></li>`)}</ul>`
     : html`<p class="empty">এখনো কোনো কল হয়নি। প্রথম কলের কথোপকথন এখানে জমা হবে।</p>`}</section><nav class="pager">${p > 1 && html`<a href="?page=${p - 1}">আগের পাতা</a>`}${rows.length > 50 && html`<a href="?page=${p + 1}">পরের পাতা</a>`}</nav>`,
   }));
 });
@@ -158,7 +162,12 @@ function connectPage(req, { newKey, error } = {}) {
   const sample = `curl -X POST ${config.baseUrl}/api/v1/orders \\
   -H "Authorization: Bearer ${newKey ?? 'API_KEY'}" \\
   -H "Content-Type: application/json" \\
-  -d '{"order_id":"1042","customer":{"name":"নাসরিন","phone":"01712345678","address":"মিরপুর ১০, ঢাকা"},"items":[{"name":"জামদানি শাড়ি","price":2450,"qty":1}],"shipping":80}'`;
+  -d '{
+    "order_id": "1042",
+    "customer": { "name": "নাসরিন", "phone": "01712345678", "address": "মিরপুর ১০, ঢাকা" },
+    "items": [{ "name": "জামদানি শাড়ি", "price": 2450, "qty": 1, "details": "সুতি, লাল" }],
+    "shipping": 80
+  }'`;
   return appPage(req, {
     title: 'সংযোগ',
     body: html`<section class="sheet"><h2>WooCommerce</h2><ol class="steps"><li>WordPress-এ <b>WooCommerce → Settings → Advanced → Webhooks → Add webhook</b> খুলুন।</li><li>Status: <b>Active</b>, Topic: <b>Order created</b> বেছে নিন।</li><li>নিচের দুটো কপি করে Delivery URL আর Secret ঘরে বসিয়ে সেভ করুন।</li></ol>
@@ -190,7 +199,7 @@ appRoutes.get('/app/settings', (req, res) => {
   const s = req.store, liveOk = s.live_approved && twilioReady();
   res.send(appPage(req, {
     title: 'সেটিংস',
-    body: html`<form method="post" class="form settings"><fieldset class="sheet"><legend>কল</legend>
+    body: html`<div class="split"><form method="post" class="form settings grow"><fieldset class="sheet"><legend>কল</legend>
 <label class="dial"><span>অর্ডার আসার <output data-for="delay_seconds">${bn(s.delay_seconds)}</output> সেকেন্ড পরে কল যাবে</span><input type="range" name="delay_seconds" min="1" max="90" value="${s.delay_seconds}"><span class="ends"><i>১</i><i>৯০</i></span></label>
 <div class="two"><label>সর্বোচ্চ কতবার কল যাবে<input type="number" name="max_attempts" min="1" max="5" value="${s.max_attempts}"></label><label>না ধরলে কত মিনিট পরে আবার<input type="number" name="retry_minutes" min="1" max="1440" value="${s.retry_minutes}"></label></div>
 <div class="modes" role="radiogroup" aria-label="কলের ধরন"><label><input type="radio" name="call_mode" value="test" ${s.call_mode === 'test' && 'checked'}><span><b>টেস্ট মোড</b>ফোন আপনার ব্রাউজারে বাজবে</span></label>
@@ -198,7 +207,8 @@ appRoutes.get('/app/settings', (req, res) => {
 <fieldset class="sheet"><legend>এআই যা জানবে</legend><div class="two"><label>দোকানের নাম<input name="name" required maxlength="80" value="${s.name}"></label><label>এআই-এর নাম<input name="assistant_name" required maxlength="40" value="${s.assistant_name}"></label></div>
 <label>ডেলিভারির তথ্য<textarea name="delivery_info" rows="2" maxlength="600" placeholder="ঢাকায় ১ থেকে ২ দিন, ঢাকার বাইরে ৩ থেকে ৫ দিন লাগে।">${s.delivery_info}</textarea></label>
 <label>বাড়তি নির্দেশনা<textarea name="instructions" rows="4" maxlength="1500" placeholder="রিটার্ন নীতি, অফার, কী বলা যাবে না">${s.instructions}</textarea></label>
-<p class="hint">${aiReady() ? 'এআই যুক্ত আছে।' : 'এআই key এখনো যুক্ত হয়নি, তাই কলে একটা তৈরি সংলাপ চলবে। সেটা শব্দ মিলিয়ে উত্তর দেয় আর বাড়তি নির্দেশনা মানে না।'}</p></fieldset><button class="btn big">সেভ করুন</button></form>`,
+<p class="hint">${aiReady() ? 'এআই যুক্ত আছে।' : 'এআই key এখনো যুক্ত হয়নি, তাই কলে একটা তৈরি সংলাপ চলবে। সেটা শব্দ মিলিয়ে উত্তর দেয় আর বাড়তি নির্দেশনা মানে না।'}</p></fieldset><button class="btn big">সেভ করুন</button></form>
+<aside class="lane hear"><h2>ফোন ধরলে কাস্টমার যা শুনবেন</h2><p>আসসালামু আলাইকুম। আমি <b data-for="assistant_name">${s.assistant_name}</b>, <b data-for="name">${s.name}</b> থেকে এআই সহকারী বলছি। আপনি জামদানি শাড়ি অর্ডার করেছেন, মোট ২,৫৩০ টাকা। অর্ডারটি কি কনফার্ম করব?</p><small>পণ্য আর দাম আসল অর্ডার থেকে বসে।</small></aside></div>`,
   }));
 });
 appRoutes.post('/app/settings', (req, res) => {

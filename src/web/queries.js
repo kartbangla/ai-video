@@ -25,9 +25,9 @@ export function overview(storeId) {
 
 export function listOrders(storeId, { status = '', q = '', limit = 50, offset = 0 } = {}) {
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-  return parseOrders(all(`SELECT * FROM orders WHERE store_id = ? AND (? = '' OR status = ?)
+  return parseOrders(all(`SELECT * FROM orders WHERE store_id = ? AND (? = '' OR status = ? OR (? = 'attention' AND status IN ('no_answer','review')))
     AND (? = '' OR customer_name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR external_id = ? OR CAST(number AS TEXT) = ?)
-    ORDER BY created_at DESC, number DESC LIMIT ? OFFSET ?`, storeId, status, status, q, like, like, q, q, limit, offset));
+    ORDER BY created_at DESC, number DESC LIMIT ? OFFSET ?`, storeId, status, status, status, q, like, like, q, q, limit, offset));
 }
 export const statusCounts = (storeId) => Object.fromEntries(all('SELECT status, COUNT(*) AS n FROM orders WHERE store_id = ? GROUP BY status', storeId).map((r) => [r.status, r.n]));
 

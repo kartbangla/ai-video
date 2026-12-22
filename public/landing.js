@@ -46,7 +46,7 @@ play();
 
 if (!calm && 'IntersectionObserver' in window) {
   const seen = new IntersectionObserver((list) => list.forEach((x) => { if (x.isIntersecting) { x.target.classList.add('in'); seen.unobserve(x.target); } }), { rootMargin: '0px 0px -8% 0px' });
-  for (const n of document.querySelectorAll('.band h2, .cases article, .connect > *, .faq > *')) {
+  for (const n of document.querySelectorAll('.how h2, .how li, .show > *, .close .wrap, .band h2, .cases article, .connect > *, .faq > *')) {
     if (n.getBoundingClientRect().top < innerHeight) continue; // never hide what is already on screen
     n.classList.add('reveal');
     seen.observe(n);
