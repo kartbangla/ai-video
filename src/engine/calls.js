@@ -125,11 +125,14 @@ export function endCall(callId, result) {
   const order = getOrder(call.order_id);
   if (order.status === 'calling') {
     const talked = call.status === 'active', store = getStore(call.store_id);
+    const attempts = order.source === 'call_request' ? 1 : store.max_attempts; // that site retries by itself
     if (call.direction === 'inbound') setStatus(order, 'review', 'কাস্টমার ফোন করেছিলেন, অর্ডার শেষ হয়নি');
-    else if (call.attempt < store.max_attempts) {
+    else if (call.attempt < attempts) {
       queueCall(store, order.id, Date.now() + store.retry_minutes * 60_000, call.attempt + 1);
       setStatus(order, 'waiting', talked ? 'কথা শেষ হওয়ার আগে কেটে গেছে, আবার কল যাবে' : 'ফোন ধরেনি, আবার কল যাবে');
-    } else setStatus(order, talked ? 'review' : 'no_answer', talked ? 'কথা শেষ হওয়ার আগে কেটে গেছে' : '');
+    } else if (talked) setStatus(order, 'review', 'কথা শেষ হওয়ার আগে কেটে গেছে');
+    else if (result === 'failed') setStatus(order, 'review', 'কল পাঠানো যায়নি');
+    else setStatus(order, 'no_answer');
   }
   notify(call.store_id);
 }

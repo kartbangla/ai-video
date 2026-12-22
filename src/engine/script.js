@@ -86,6 +86,7 @@ export const scriptAgent = {
       if (no) return go('new_address', 'সঠিক ঠিকানাটা বলবেন?');
     } else {
       if (yes) return askAddress();
+      if (no && has(said, /ঠিকানা|address|thikana/)) return go('new_address', 'সঠিক ঠিকানাটা বলবেন?');
       if (no) return go('reason', 'ঠিক আছে। কেন বাতিল করতে চাইছেন, একটু বলবেন?');
     }
     if (state.misses++ < 2) return { text: `দুঃখিত, বুঝতে পারিনি। ${again}` };

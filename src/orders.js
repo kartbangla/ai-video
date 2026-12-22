@@ -93,6 +93,30 @@ export function setItems(order, items) {
   });
 }
 
+/**
+ * A site that keeps its own delay, calling hours and retries asks for one call, now.
+ * Asking again for the same order calls again, unless a call is already waiting or running.
+ */
+export function requestCall(store, b) {
+  const ref = text(b?.external_id, 100), c = b?.context ?? {};
+  if (!ref) throw new InputError('external_id দরকার');
+  const known = one('SELECT id FROM orders WHERE store_id = ? AND external_id = ?', store.id, ref);
+  if (known && one("SELECT 1 FROM calls WHERE order_id = ? AND status IN ('queued','ringing','active')", known.id)) return { order: getOrder(known.id), created: false };
+  const input = known && !c.items?.length ? null : readOrderInput({
+    order_id: ref, total: c.total, shipping: c.delivery_charge,
+    customer: { name: c.customer_name, phone: b.phone, address: c.address },
+    items: c.items?.map?.((i) => ({ ...i, details: [i?.color, i?.details].filter(Boolean).join(', ') })),
+  });
+  if (!known) return createOrder({ ...store, delay_seconds: 0 }, input, 'call_request');
+  if (input) {
+    const { external_id: _, phone_raw, items, note: _n, ...rest } = input;
+    update('orders', known.id, { ...rest, phone: normalizePhone(phone_raw) || phone_raw, items: JSON.stringify(items) });
+  }
+  const problem = callNow(store, getOrder(known.id));
+  if (problem) throw new InputError(problem);
+  return { order: getOrder(known.id), created: false };
+}
+
 /** The merchant decides by hand: pending calls are dropped. */
 export function decideByHand(order, status) {
   run("UPDATE calls SET status = 'skipped', ended_at = ? WHERE order_id = ? AND status = 'queued'", Date.now(), order.id);

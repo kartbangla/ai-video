@@ -1,7 +1,7 @@
 import https from 'node:https';
 import { lookup } from 'node:dns';
 import { BlockList, isIP } from 'node:net';
-import { all, insert, update } from '../db.js';
+import { all, one, insert, update } from '../db.js';
 import { newId, hmac } from '../util.js';
 import { getStore } from '../orders.js';
 
@@ -37,10 +37,21 @@ function publicLookup(host, opts, cb) {
   });
 }
 
+/** The answer to a call request, in the shape such sites already read. */
+function callResult(order, id) {
+  const call = one('SELECT id FROM calls WHERE order_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', order.id);
+  const lines = all('SELECT role, text FROM messages WHERE call_id = ? ORDER BY id', call?.id ?? '');
+  return {
+    event: 'call.completed', event_id: id, call_id: call?.id, order_id: order.external_id,
+    status: order.status === 'review' ? 'needs_review' : order.status, summary: order.status_note,
+    transcript: lines.map((m) => `${m.role === 'agent' ? 'AI' : 'Customer'}: ${m.text}`).join('\n'),
+  };
+}
+
 export function queueDelivery(order) {
   if (!getStore(order.store_id).webhook_url) return;
   const id = newId('evt'), now = Date.now();
-  const body = JSON.stringify({
+  const body = JSON.stringify(order.source === 'call_request' ? callResult(order, id) : {
     event: 'order.updated', event_id: id,
     order: {
       id: order.id, order_id: order.external_id, status: order.status, status_note: order.status_note,
@@ -51,11 +62,20 @@ export function queueDelivery(order) {
   insert('deliveries', { id, store_id: order.store_id, body, due_at: now, created_at: now });
 }
 
-function post(url, body, signature) {
+/** x-helloorder-signature signs the body; x-signature signs "timestamp.body", so an old request cannot be replayed. */
+export function signedHeaders(secret, body, now = Date.now()) {
+  const ts = String(Math.floor(now / 1000));
+  return {
+    'x-helloorder-signature': hmac('sha256', secret, body, 'hex'),
+    'x-webhook-timestamp': ts, 'x-signature': hmac('sha256', secret, `${ts}.${body}`, 'hex'),
+  };
+}
+
+function post(url, body, signed) {
   return new Promise((resolve, reject) => {
     const req = https.request(url, {
       method: 'POST', lookup: publicLookup, signal: AbortSignal.timeout(10_000),
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-helloorder-signature': signature },
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...signed },
     }, (res) => {
       res.resume();
       res.statusCode >= 200 && res.statusCode < 300 ? resolve() : reject(new Error(`HTTP ${res.statusCode}`));
@@ -74,7 +94,7 @@ export async function deliverDue(now = Date.now()) {
     try {
       const problem = checkWebhookUrl(store.webhook_url);
       if (problem) throw new Error(problem);
-      await post(store.webhook_url, d.body, hmac('sha256', store.signing_secret, d.body, 'hex'));
+      await post(store.webhook_url, d.body, signedHeaders(store.signing_secret, d.body));
       update('deliveries', d.id, { status: 'sent', attempts, last_error: null });
     } catch (e) {
       update('deliveries', d.id, {

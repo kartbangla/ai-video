@@ -31,6 +31,14 @@ npm run admin -- approve <store-id>
 npm run admin -- number <store-id> +1...   # এই নম্বরে আসা কল ওই দোকানের (Twilio-তে voice webhook: /voice/twilio/inbound)
 ```
 
+## কার্ট বাংলা যুক্ত করা
+
+কার্ট বাংলার সাইট যে ফরম্যাটে কলের অনুরোধ পাঠায় (`lib/order-call.ts`), `/api/v1/integrations/call-requests` সেটাই নেয়, আর একই ফরম্যাটে ফল ফেরত পাঠায়। দেরি, কলের সময়সীমা ও পুনরায় চেষ্টা সাইটের অ্যাডমিন থেকে চলে।
+
+1. সাইটের `API_URL` বদলে `<BASE_URL>/api/v1` করুন।
+2. "সংযোগ" পেজের API key ও Secret সাইটের Admin → Settings-এ বসান।
+3. "সংযোগ" পেজে ফলাফলের লিংক দিন: `https://kartbangla.com/api/webhooks/sworborno`
+
 ## কোড কোথায়
 
 - `src/engine/calls.js`: কলের পুরো জীবন (অপেক্ষা, রিং, কথা, ফলাফল, আবার কল)

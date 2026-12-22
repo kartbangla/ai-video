@@ -178,7 +178,7 @@ ${copy('Delivery URL', `${config.baseUrl}/hooks/woocommerce/${s.id}`)}${copy('Se
 <form method="post" action="/app/connect/key"><button class="btn ${newKey || s.api_key_hint ? 'ghost' : ''}">নতুন API key বানান</button></form><pre><code>${sample}</code></pre>
 <p class="hint">এই অনুরোধ আপনার সার্ভার থেকে পাঠাবেন, ব্রাউজার থেকে নয়। তা না হলে key সবাই দেখতে পাবে।</p></section>
 <section class="sheet"><h2>ফলাফল আপনার সাইটে ফেরত নিন</h2><form method="post" action="/app/connect/webhook" class="form">${error && html`<p class="error" role="alert">${error}</p>`}<label>আপনার লিংক<input name="webhook_url" type="url" maxlength="500" placeholder="https://apnar-dokan.com/order-status" value="${s.webhook_url}"></label><button class="btn">সেভ করুন</button></form>
-<p class="hint">অর্ডার কনফার্ম, বাতিল, "ধরেনি" বা "দেখা দরকার" হলে এই লিংকে JSON যাবে। <code>X-HelloOrder-Signature</code> হেডারে থাকে body-র HMAC-SHA256 (hex), key হলো ওপরের Secret।</p>
+<p class="hint">অর্ডার কনফার্ম, বাতিল, "ধরেনি" বা "দেখা দরকার" হলে এই লিংকে JSON যাবে। <code>X-HelloOrder-Signature</code> হেডারে থাকে body-র HMAC-SHA256 (hex), key হলো ওপরের Secret।</p><p class="hint">সাইট নিজেই দেরি, সময়সীমা আর পুনরায় চেষ্টা সামলালে <code>${config.baseUrl}/api/v1/integrations/call-requests</code> ঠিকানায় অনুরোধ পাঠান। তখন কল সঙ্গে সঙ্গে যায়, একবারই।</p>
 ${last && html`<p class="hint">শেষ পাঠানো: ${whenOf(last.created_at)}, ${{ sent: 'পৌঁছেছে', pending: 'আবার চেষ্টা হবে', failed: 'পৌঁছায়নি' }[last.status]}${last.last_error && ` (${last.last_error})`}</p>`}</section>`,
   });
 }

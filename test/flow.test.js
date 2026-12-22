@@ -9,7 +9,7 @@ const O = await import('../src/orders.js');
 const C = await import('../src/engine/calls.js');
 const { normalizePhone, sha256 } = await import('../src/util.js');
 const { claudeAgent, setClient } = await import('../src/engine/claude.js');
-const { checkWebhookUrl, isPublicAddress } = await import('../src/engine/webhooks.js');
+const { checkWebhookUrl, isPublicAddress, signedHeaders } = await import('../src/engine/webhooks.js');
 
 let server, base, store;
 before(async () => {
@@ -59,6 +59,16 @@ test('customer confirms after changing the address', async () => {
   assert.equal(status(order), 'confirmed');
   assert.match(O.getOrder(order.id).address, /উত্তরা/);
   assert.equal(await C.customerSays(call.id, 'হ্যালো'), null);
+});
+
+test('a wrong address is corrected, not taken as a refusal', async () => {
+  const { order, call } = await ringing();
+  await C.answer(call.id);
+  await C.customerSays(call.id, 'না, ঠিকানা ভুল');
+  await C.customerSays(call.id, 'উত্তরা সেক্টর ৭, ঢাকা');
+  await C.customerSays(call.id, 'জি');
+  assert.equal(status(order), 'confirmed');
+  assert.match(O.getOrder(order.id).address, /উত্তরা/);
 });
 
 test('refusal cancels, "later" calls again', async () => {
@@ -118,6 +128,34 @@ test('API: auth, validation, duplicates', async () => {
   const a = await send(body), b = await send(body);
   assert.deepEqual([a.status, b.status], [201, 200]);
   assert.equal((await a.json()).id, (await b.json()).id);
+});
+
+test('call requests: one call now, repeats call again, result in the format the site reads', async () => {
+  update('stores', store.id, { webhook_url: 'https://shop.example/hook', delay_seconds: 45, max_attempts: 3 });
+  const send = (body) => fetch(`${base}/api/v1/integrations/call-requests`, { method: 'POST', headers: { authorization: 'Bearer ho_k', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const body = { external_id: 'KB-1', phone: '01712345678', context: { customer_name: 'রহিমা', order_id: 'KB-1', total: 1330, address: 'মিরপুর', delivery_charge: 80, items: [{ name: 'পাঞ্জাবি', qty: 1, price: 1250, color: 'নীল', details: 'সুতি' }] } };
+  const calls = () => all("SELECT c.* FROM calls c JOIN orders o ON o.id = c.order_id WHERE o.external_id = 'KB-1' ORDER BY c.rowid");
+  const last = () => JSON.parse(one('SELECT body FROM deliveries ORDER BY rowid DESC LIMIT 1').body);
+  assert.equal((await send({ phone: '01712345678' })).status, 422);
+  assert.equal((await send(body)).status, 201);
+  assert.equal((await send(body)).status, 200);
+  assert.equal(calls().length, 1);
+  await C.dialDue();
+  C.endCall(calls()[0].id, 'no_answer');
+  assert.equal(calls().length, 1); // the site retries, not us
+  assert.deepEqual([last().order_id, last().status], ['KB-1', 'no_answer']);
+  // The site's own retry sends no items; the saved order is used.
+  assert.equal((await send({ ...body, context: { ...body.context, address: '', items: [] } })).status, 200);
+  await C.dialDue();
+  const second = calls()[1];
+  assert.match((await C.answer(second.id)).text, /পাঞ্জাবি.*১,৩৩০ টাকা/);
+  await C.customerSays(second.id, 'হ্যাঁ');
+  await C.customerSays(second.id, 'জি');
+  assert.equal(last().status, 'confirmed');
+  assert.match(last().transcript, /^AI: .*\nCustomer: হ্যাঁ/);
+  const h = signedHeaders('s', '{}', 5000);
+  assert.equal(h['x-signature'], createHmac('sha256', 's').update('5.{}').digest('hex'));
+  update('stores', store.id, { webhook_url: '' });
 });
 
 test('WooCommerce: signature, ping, order', async () => {

@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { one } from '../db.js';
 import { rateLimit } from '../auth.js';
 import { sha256, hmac, safeEqual, localPhone, toPoisha } from '../util.js';
-import { createOrder, getStore, getStoreOrder, readOrderInput, InputError } from '../orders.js';
+import { createOrder, requestCall, getStore, getStoreOrder, readOrderInput, InputError } from '../orders.js';
 import { queuedCall } from './queries.js';
 
 export const intakeRoutes = Router();
@@ -25,6 +25,10 @@ const view = (o) => {
 
 intakeRoutes.post('/api/v1/orders', limit, apiStore, express.json({ limit: '200kb' }), (req, res) => {
   const { order, created } = createOrder(req.store, readOrderInput(req.body), 'api');
+  res.status(created ? 201 : 200).json(view(order));
+});
+intakeRoutes.post('/api/v1/integrations/call-requests', limit, apiStore, express.json({ limit: '200kb' }), (req, res) => {
+  const { order, created } = requestCall(req.store, req.body);
   res.status(created ? 201 : 200).json(view(order));
 });
 intakeRoutes.get('/api/v1/orders/:id', limit, apiStore, (req, res) => {
